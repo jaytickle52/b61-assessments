@@ -69,13 +69,37 @@ is(questions({ ...school("X School"), highest: "elementary" })[4].short, "Presch
   }));
   const r = buildVisibility(s, qs, all, "2026-01-15");
   is([r.total, r.named, r.unsure, r.cited, r.avgPlace], [29, 3, 1, 3, 2], "totals leave out the failed answer and the branded question");
-  is(r.others[0], { name: "Lakeside Christian School", count: 28 }, "most named");
+  is(r.others[0], { name: "Lakeside Christian School", count: 28, first: 28 }, "most named");
   is(r.others.find((o) => o.you)?.count, 3, "your own count");
   is(r.fixes.length, 3, "three fixes");
-  is(r.fixes[0].title, "Claim and complete your profile on Niche", "directory first");
+  is([r.topThree, r.first], [3, 0], "first three and first");
+  is(r.fixes[2].title, "Check your profile on Niche", "directory last");
+  is(/named Lakeside Christian School and Trinity Academy instead/.test(r.fixes[0].why), true, "a fix says who was named instead");
   const html = renderVisibility(r);
   is(html.includes("<script"), false, "answers are escaped");
   is(html.includes("3 of 29"), true, "count on the cover");
+}
+
+// Sources glued to words, as Gemini writes them
+is(named("* **Oakmont Christian Schooloakmont.example** has chapel.", school("Oakmont Christian School"), [], ["https://oakmont.example/a"]), "yes", "address glued to the name");
+is(answer("It serves K-12.www.niche.com It has chapel.").text, "It serves K-12. It has chapel.", "glued source removed");
+is(answer("Write to office@oakmont.example or see www.oakmont.example today.", [], ["https://oakmont.example/"]).text, "Write to office@oakmont.example or see www.oakmont.example today.", "real addresses stay");
+
+// A similar school listed beside ours, a directory with another name for us, and a readable quote
+{
+  const s = school("Grace Christian Academy", "gca.example");
+  const qs = questions(s);
+  const all: Answer[] = qs.flatMap((x) => TOOLS.map(({ id }): Answer => ({
+    q: x.id, tool: id, ok: true, places: [],
+    text: x.branded ? "# Grace\n\n(Established school)\n\n12 Oak Road · K-12\n\n**My initial assessment: Grace Christian Academy is a K-12 school with daily chapel.** Is it good? Here's more:" : x.id === "small" ? "**Grace Covenant Christian Academy** is small." : "**Grace Covenant Christian Academy**\n**Grace Christian Academy**",
+    links: x.branded ? [{ url: "https://www.niche.com/k12/grace-bible-academy-riverton-ga/reviews/", domain: "niche.com", title: "" }] : [],
+  })));
+  const r = buildVisibility(s, qs, all, "2026-01-15");
+  is([r.named, r.unsure], [27, 0], "a school listed beside ours is not ours");
+  is(r.said[0].text, "Grace Christian Academy is a K-12 school with daily chapel.", "quote starts with the description");
+  is([r.fixes[0].title, /Grace Bible Academy/.test(r.fixes[0].why)], ["Use one name everywhere", true], "directory lists another name");
+  const west = all.map((a) => ({ ...a, links: a.links.map((l) => ({ ...l, url: "https://www.niche.com/k12/grace-christian-academy-west-riverton-ga/" })) }));
+  is(buildVisibility(s, qs, west, "2026-01-15").fixes.some((f) => f.title === "Use one name everywhere"), false, "a neighboring city isn't another name");
 }
 
 console.log(`${n} checks passed`);

@@ -35,6 +35,14 @@ export function plainMarkdown(md: string): string {
     .trim();
 }
 
+/** Some answers glue a source's address to the word before it ("Oakmont Schoolwww.niche.com"). Takes those out. */
+export function dropGluedSources(text: string, links: Answer["links"]): string {
+  let out = text.replace(/(?<=\S)www\.(?:[a-z0-9-]+\.)+[a-z]{2,6}(?=\b|www\.)/g, " ");
+  const domains = [...new Set(links.map((l) => l.domain).filter(Boolean))].sort((a, b) => b.length - a.length);
+  for (const d of domains) out = out.replace(new RegExp(`(?<=[A-Za-z.!?)*:])(?<!(?:@|/|-|www\\.))${d.replace(/[.]/g, "\\.")}`, "g"), " ");
+  return out.replace(/ +(?=\*\*(?:\s|$)|[.,;:!?](?:\s|$))/g, "").replace(/ {2,}/g, " ");
+}
+
 export function parseAnswer(q: string, tool: ToolId, result: any): Answer {
   const items: any[] = result?.items ?? [];
   const texts: string[] = [];
@@ -67,7 +75,7 @@ export function parseAnswer(q: string, tool: ToolId, result: any): Answer {
     for (const s of it.sources ?? []) link(s.url, s.title);
   }
   // Perplexity marks sources as [1][2]; they aren't words.
-  const text = plainMarkdown(texts.join("\n\n")).replace(/\[\d+\]/g, "");
+  const text = dropGluedSources(plainMarkdown(texts.join("\n\n")).replace(/\[\d+\]/g, ""), links);
   return { q, tool, ok: text.length > 0 || places.length > 0, text, links, places, model: result?.model ?? result?.model_name, at: result?.datetime, ...(text || places.length ? {} : { error: "empty answer" }) };
 }
 

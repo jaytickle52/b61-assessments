@@ -1,4 +1,5 @@
-import { compareNames, matchSchool, positionOf, sameSite, schoolsIn } from "./match";
+import { dropGluedSources } from "./ask";
+import { compareNames, matchSchool, positionOf, sameSite, schoolsIn, words } from "./match";
 import { TOOLS, type Answer, type Cell, type Question, type SchoolInput, type VisibilityReport } from "./types";
 
 // Turns the answers into counts and three next steps. Everything here is counted by code, so
@@ -13,6 +14,7 @@ const PROFILES: Record<string, string> = {
   "classicalchristian.org": "the Association of Classical Christian Schools",
   "yelp.com": "Yelp",
   "care.com": "Care.com",
+  "winnie.com": "Winnie",
 };
 const siteName = (d: string) => PROFILES[d] ?? d;
 const profileFor = (domain: string) => Object.keys(PROFILES).find((p) => sameSite(domain, p));
@@ -32,11 +34,26 @@ const PAGE_FIX: Record<string, [string, string]> = {
 };
 const PRESCHOOL: [string, string] = ["Build out your preschool and kindergarten page", "Name the ages, hours, tuition and a typical day, with your city in the heading."];
 
-export function buildVisibility(s: SchoolInput, qs: Question[], answers: Answer[], date: string): VisibilityReport {
+export function buildVisibility(s: SchoolInput, qs: Question[], raw: Answer[], date: string): VisibilityReport {
+  const answers = raw.map((a) => ({ ...a, text: dropGluedSources(a.text, a.links) })); // answers saved before this cleanup existed
   const get = (q: string, tool: string) => answers.find((a) => a.q === q && a.tool === tool);
-  const tally: { name: string; count: number; you?: boolean }[] = [];
+  const tally: { name: string; count: number; first: number }[] = [];
   const sites = new Map<string, { domain: string; count: number; url: string }>();
   const ten = qs.filter((q) => !q.branded);
+  const mine = (n: string) => [s.school, ...(s.aliases ?? [])].some((x) => compareNames(x, n, s.city) === "yes");
+  // A similar name listed beside ours in two or more answers is a different school, not another way to write ours.
+  const beside: { name: string; count: number }[] = [];
+  for (const a of answers.filter((x) => x.ok && ten.some((q) => q.id === x.q))) {
+    const names = schoolsIn(a, s.city);
+    if (!names.some(mine)) continue;
+    for (const n of names) if (compareNames(s.school, n, s.city) === "unsure") {
+      const b = beside.find((x) => compareNames(x.name, n, s.city) === "yes");
+      if (b) b.count++; else beside.push({ name: n, count: 1 });
+    }
+  }
+  const siteOwner = new Map<string, string>();
+  for (const a of answers) for (const p of a.places) if (p.domain && !siteOwner.has(p.domain)) siteOwner.set(p.domain, p.name.replace(/\s[-–|]\s.*$/, "").replace(/(School|Academy)\s.*\bCampus$/, "$1"));
+  const namedIn = new Map<string, string[]>(); // question → schools named where ours wasn't
 
   const rows = ten.map((q) => ({
     id: q.id, short: q.short, text: q.text,
@@ -44,24 +61,29 @@ export function buildVisibility(s: SchoolInput, qs: Question[], answers: Answer[
       const a = get(q.id, tool);
       if (!a?.ok) return { tool, named: null, place: null, cited: false };
       const m = matchSchool(a, s);
+      if (m.named === "unsure" && m.similar && beside.some((b) => b.count > 1 && compareNames(b.name, m.similar!, s.city) === "yes")) { m.named = "no"; m.similar = undefined; }
       // Other schools in this answer, each counted once however many ways it is written.
       const others: string[] = [];
       for (const n of schoolsIn(a, s.city)) {
-        if ([s.school, ...(s.aliases ?? [])].some((x) => compareNames(x, n, s.city) === "yes") || n === m.similar) continue;
+        if (mine(n) || n === m.similar) continue;
         if (a.places.some((p) => sameSite(p.domain, s.domain) && p.name === n)) continue;
         if (!others.some((o) => compareNames(o, n, s.city) === "yes")) others.push(n);
       }
+      const spots = others.map((n) => ({ n, at: positionOf(a, n) })).filter((x) => x.at >= 0).sort((x, y) => x.at - y.at);
+      const leader = spots[0] && !(m.named === "yes" && m.at <= spots[0].at) ? spots[0].n : null;
+      if (m.named === "no") namedIn.set(q.id, [...(namedIn.get(q.id) ?? []), ...others]);
       for (const n of others) {
+        const first = n === leader ? 1 : 0;
         const t = tally.find((x) => compareNames(x.name, n, s.city) === "yes");
-        if (t) { t.count++; if (n.length > t.name.length) t.name = n; }
-        else tally.push({ name: n, count: 1 });
+        if (t) { t.count++; t.first += first; if (n.length > t.name.length) t.name = n; }
+        else tally.push({ name: n, count: 1, first });
       }
       for (const d of new Set(a.links.map((l) => l.domain).filter(Boolean))) {
         const e = sites.get(d) ?? { domain: d, count: 0, url: a.links.find((l) => l.domain === d)!.url };
         e.count++;
         sites.set(d, e);
       }
-      const place = m.named === "yes" ? 1 + others.filter((o) => { const p = positionOf(a, o); return p >= 0 && p < m.at; }).length : null;
+      const place = m.named === "yes" ? 1 + spots.filter((o) => o.at < m.at).length : null;
       return { tool, named: m.named, place, cited: a.links.some((l) => sameSite(l.domain, s.domain)), ...(m.similar ? { similar: m.similar } : {}) };
     }),
   }));
@@ -71,51 +93,106 @@ export function buildVisibility(s: SchoolInput, qs: Question[], answers: Answer[
   const named = count((c) => c.named === "yes");
   const places = cells.filter((c) => c.place).map((c) => c.place!);
   const others = tally.filter((t) => t.count > 1 || tally.length <= 6).sort((a, b) => b.count - a.count).slice(0, 6);
+  const first = count((c) => c.place === 1);
   const siteList = [...sites.values()].filter((x) => !sameSite(x.domain, s.domain)).sort((a, b) => b.count - a.count);
 
   return {
-    tool: "ai-visibility", school: s.school, url: s.url, city: s.city, state: s.state, date,
+    tool: "ai-visibility", version: 2, school: s.school, url: s.url, city: s.city, state: s.state, date,
     total: cells.length, named, unsure: count((c) => c.named === "unsure"), cited: count((c) => c.cited),
     avgPlace: places.length ? Math.round((places.reduce((a, b) => a + b, 0) / places.length) * 10) / 10 : null,
+    topThree: count((c) => c.place !== null && c.place <= 3), first,
     byTool: TOOLS.map((t) => {
-      const mine = cells.filter((c) => c.tool === t.id);
-      return { tool: t.id, name: t.name, named: mine.filter((c) => c.named === "yes").length, total: mine.length, model: answers.find((a) => a.tool === t.id && a.model)?.model };
+      const got = cells.filter((c) => c.tool === t.id);
+      return { tool: t.id, name: t.name, named: got.filter((c) => c.named === "yes").length, total: got.length, model: answers.find((a) => a.tool === t.id && a.model)?.model };
     }),
     rows,
-    others: [...others, { name: s.school, count: named, you: true }].sort((a, b) => b.count - a.count || (a.you ? -1 : 1)),
-    sites: siteList.slice(0, 6),
-    said: TOOLS.map((t) => { const a = get("branded", t.id); return { tool: t.id, name: t.name, text: a?.ok ? opening(a.text) : null }; }),
-    fixes: fixes(s, rows, siteList, count((c) => c.named === "unsure"), cells.length),
+    others: [...others.map((o) => ({ ...o, you: false })), { name: s.school, count: named, first, you: true }].sort((a, b) => b.count - a.count || (a.you ? -1 : 1)).map(({ you, ...o }) => (you ? { ...o, you } : o)),
+    sites: siteList.slice(0, 8).map((x) => ({ ...x, kind: profileFor(x.domain) ? "School directory" : siteOwner.get(x.domain) })),
+    said: TOOLS.map((t) => { const a = get("branded", t.id); return { tool: t.id, name: t.name, text: a?.ok ? opening(a.text, words(s.school)[0]) : null }; }),
+    fixes: fixes(s, rows, siteList, count((c) => c.named === "unsure"), cells.length, namedIn, tally.map((t) => t.name), ownProfile(s, answers)),
   };
 }
 
-/** The first few sentences of an answer, without headings, lists or tables. */
-function opening(text: string): string {
-  const clean = text.split(/\n+/).map((l) => l.trim()).filter((l) => l && !/^(#|\||[-*•]\s|\d+[.)]\s|---)/.test(l)).join(" ").replace(/[*_`]/g, "").replace(/\s+/g, " ");
-  if (clean.length <= 420) return clean;
-  const cut = clean.slice(0, 420);
-  const end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("! "), cut.lastIndexOf("? "));
-  return end > 160 ? cut.slice(0, end + 1) : `${cut.slice(0, cut.lastIndexOf(" "))}…`;
+/** The first sentences that describe the school, without headings, addresses, asides or lead-ins to a list. */
+function opening(text: string, lead: string): string {
+  const lines = text.split(/\n+/).map((l) => l.replace(/[*_`]/g, "").trim()).filter((l) => l && !/^(#|\||[-•]\s|\d+[.)]\s|---|\()/.test(l) && /[.!?:]["”)]?$/.test(l));
+  const about = lines.filter((l) => words(l).includes(lead) || /^(?:my |short )?(?:initial |overall )?assessment:/i.test(l));
+  const sentences = (about.length ? about : lines).flatMap((l) => l.split(/(?<=[a-z0-9)%"”][.!?])\s+(?=[A-Z"“])/)).map((x) => x.replace(/^(?:My |Short |Initial )?(?:initial |overall )?(?:assessment|answer|verdict):\s*/i, "").replace(/\s+/g, " ").trim())
+    .filter((x) => x.length > 25 && !/[:?]$/.test(x) && !/ · |\(\d{3}\)\s?\d{3}|here'?s what I found|\bwebsite:|^I (?:can|could) |^(?:However|To determine)\b.*\bI'd\b/i.test(x));
+  let out = "";
+  for (const x of sentences) {
+    if (out && out.length + x.length > 400) break;
+    out += (out ? " " : "") + x;
+  }
+  if (out.length <= 480) return out || text.replace(/[*_`#|]/g, "").replace(/\s+/g, " ").trim().slice(0, 300);
+  const cut = out.slice(0, 440);
+  return `${cut.slice(0, cut.lastIndexOf(" "))}…`;
 }
 
-function fixes(s: SchoolInput, rows: VisibilityReport["rows"], sites: { domain: string; count: number }[], unsure: number, total: number) {
+/** The school's own page on a directory, when an answer about the school linked to it. */
+function ownProfile(s: SchoolInput, answers: Answer[]) {
+  const telling = words(s.school).join("-");
+  const lead = words(s.school)[0];
+  const tail = new RegExp(`^(.+)-${s.state.toLowerCase()}$`);
+  const seen = new Map<string, { url: string; slug: string; count: number }>();
+  for (const a of answers.filter((x) => x.q === "branded")) for (const l of a.links) {
+    if (!sameSite(l.domain, "niche.com")) continue;
+    const slug = l.url.match(/niche\.com\/k12\/([a-z0-9-]+)\/?/)?.[1];
+    if (!slug || !tail.test(slug) || !slug.startsWith(`${lead}-`)) continue;
+    const e = seen.get(slug) ?? { url: `https://www.niche.com/k12/${slug}/`, slug, count: 0 };
+    e.count++;
+    seen.set(slug, e);
+  }
+  const best = [...seen.values()].sort((a, b) => b.count - a.count)[0];
+  if (!best) return null;
+  const at = `-${words(s.city).join("-")}-${s.state.toLowerCase()}`;
+  // Only when the listing ends in the school's own city can we tell the name from the place.
+  const listed = best.slug.endsWith(at) ? best.slug.slice(0, -at.length) : null;
+  const differs = listed && !listed.startsWith(telling) && compareNames(listed.replace(/-/g, " "), s.school, s.city) !== "yes";
+  return { url: best.url, listedAs: differs ? listed!.split("-").map((x) => x[0].toUpperCase() + x.slice(1)).join(" ") : null };
+}
+
+const list = (x: string[]) => (x.length < 2 ? x.join("") : `${x.slice(0, -1).join(", ")} and ${x[x.length - 1]}`);
+
+function fixes(s: SchoolInput, rows: VisibilityReport["rows"], sites: { domain: string; count: number }[], unsure: number, total: number, namedIn: Map<string, string[]>, known: string[], profile: ReturnType<typeof ownProfile>) {
   const out: VisibilityReport["fixes"] = [];
-  const profile = sites.find((x) => profileFor(x.domain));
-  if (profile) {
-    const name = siteName(profileFor(profile.domain)!);
-    out.push({ title: `Claim and complete your profile on ${name}`, detail: "Check the grades, tuition, enrollment, photos and web address. Then ask a few happy families to leave a review there.", why: `AI tools used ${name} in ${profile.count} of ${total} answers.` });
+  if (profile?.listedAs || unsure > 1) {
+    out.push({
+      title: "Use one name everywhere",
+      detail: `Make "${s.school}" match on your website, Google Business Profile, Facebook and every directory.`,
+      why: profile?.listedAs ? `Niche appears to list you as "${profile.listedAs}." Two names make it harder for AI tools to connect the facts about you.` : `In ${unsure} answers we found a very similar name and couldn't tell if it was you. AI tools can have the same trouble.`,
+      ...(profile?.listedAs ? { link: { url: profile.url, label: "See the listing" } } : {}),
+    });
   }
-  if (unsure > 1) {
-    out.push({ title: "Use one name everywhere", detail: `Make "${s.school}" match on your website, Google Business Profile, Facebook and every directory.`, why: `In ${unsure} answers we found a very similar name and couldn't tell if it was you. AI tools can have the same trouble.` });
-  }
+  // The questions where the school does worst: left out first, then listed far down.
   const weak = rows
-    .map((r) => { const got = r.cells.filter((c) => c.named !== null); return { r, asked: got.length, missed: got.filter((c) => c.named === "no").length }; })
-    .filter((x) => x.missed > 0)
-    .sort((a, b) => b.missed / b.asked - a.missed / a.asked);
+    .map((r) => {
+      const got = r.cells.filter((c) => c.named !== null), missed = got.filter((c) => c.named === "no").length;
+      const places = got.filter((c) => c.place).map((c) => c.place!);
+      const low = places.filter((p) => p > 3);
+      return { r, asked: got.length, missed, low, score: (missed * 12 + low.reduce((a, b) => a + Math.min(b, 11), 0)) / Math.max(1, got.length) };
+    })
+    .filter((x) => x.missed > 0 || x.low.length > 1)
+    .sort((a, b) => b.score - a.score);
   for (const w of weak) {
-    if (out.length >= 3) break;
+    if (out.length >= 2) break;
     const [title, detail] = w.r.id === "upper" && s.highest === "elementary" ? PRESCHOOL : PAGE_FIX[w.r.id];
-    out.push({ title, detail, why: `${w.missed} of ${w.asked} AI tools left you out when we asked: "${w.r.text}"` });
+    const asked = `when we asked, "${w.r.text}"`;
+    if (w.missed) {
+      const counts = known.map((name) => ({ name, n: (namedIn.get(w.r.id) ?? []).filter((x) => compareNames(x, name, s.city) === "yes").length })).filter((x) => x.n).sort((a, b) => b.n - a.n).slice(0, 2);
+      out.push({ title, detail, why: `${w.missed} of ${w.asked} AI tools left you out ${asked}${counts.length ? ` ${w.missed > 1 ? "They" : "It"} named ${list(counts.map((x) => x.name))} instead.` : ""}` });
+    } else out.push({ title, detail, why: `${w.low.length} of ${w.asked} AI tools listed at least three schools ahead of you ${asked}` });
+  }
+  const directory = sites.find((x) => profileFor(x.domain));
+  if (directory && out.length < 3) {
+    const own = profile && sites.find((x) => sameSite(x.domain, "niche.com"));
+    const name = own ? "Niche" : siteName(profileFor(directory.domain)!);
+    out.push({
+      title: `Check your profile on ${name}`,
+      detail: "Make sure the name, grades, tuition, enrollment and web address are right. Then ask a few happy families to leave a review there.",
+      why: `AI tools linked to ${name} in ${(own || directory).count} of ${total} answers.`,
+      ...(own && !profile.listedAs ? { link: { url: profile.url, label: `Open your ${name} profile` } } : {}),
+    });
   }
   const spare: VisibilityReport["fixes"] = [
     { title: "Keep your key facts current", detail: "Put this year's date on tuition, class sizes and accreditation, and update them every summer.", why: "AI tools repeat what they find, including old numbers." },

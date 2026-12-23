@@ -12,7 +12,7 @@ const REPORT_CARD = "https://reportcard.banner61.com";
 
 function cell(c: Cell) {
   if (c.named === null) return `<td class="v na"><span>No answer</span></td>`;
-  if (c.named === "yes") return `<td class="v yes"><b>Named</b>${c.place ? `<span>${ordinal(c.place)} on the list</span>` : ""}</td>`;
+  if (c.named === "yes") return `<td class="v yes${c.place && c.place > 3 ? " low" : ""}"><b>Named</b>${c.place ? `<span>${ordinal(c.place)} on the list</span>` : ""}</td>`;
   if (c.named === "unsure") return `<td class="v maybe"><b>Not sure</b><span>${esc(/^a link/.test(c.similar ?? "") ? "Linked to your site" : `Said "${c.similar}"`)}</span></td>`;
   return `<td class="v no"><b>Not named</b>${c.cited ? "<span>Linked to your site</span>" : ""}</td>`;
 }
@@ -23,7 +23,8 @@ function headline(r: VisibilityReport) {
   if (!r.named) return r.unsure ? "AI tools may not know your school by name." : "AI tools didn't recommend your school.";
   if (share < 0.34) return "AI tools rarely recommend your school.";
   if (share < 0.67) return "AI tools recommend your school some of the time.";
-  return "AI tools recommend your school most of the time.";
+  if (r.topThree < r.named / 2) return "AI tools know your school, but they usually list others first.";
+  return "AI tools often put your school near the top.";
 }
 
 export function renderVisibility(r: VisibilityReport): string {
@@ -37,30 +38,32 @@ export function renderVisibility(r: VisibilityReport): string {
   <p class="aiv-lede"><strong>${r.named} of ${r.total}</strong> AI answers named ${esc(r.school)}. We asked ChatGPT, Gemini and Perplexity ten questions parents ask, without mentioning your school.</p>
   <dl class="aiv-stats">
     <div><dt>Named in the answer</dt><dd>${pct(r.named, r.total)}<small>${r.named} of ${r.total} answers</small></dd></div>
+    <div><dt>In the first three schools</dt><dd>${pct(r.topThree, r.total)}<small>${r.topThree} of ${r.total} answers${r.first ? `, listed first in ${r.first}` : ""}</small></dd></div>
     <div><dt>Linked to your website</dt><dd>${pct(r.cited, r.total)}<small>${r.cited} of ${r.total} answers</small></dd></div>
-    <div><dt>Average place on the list</dt><dd>${r.avgPlace ?? "n/a"}<small>${r.avgPlace ? "when you were named" : "you weren't named"}</small></dd></div>
-  </dl>
+      </dl>
 </div></header>
 <div class="aiv-in">
 <section><h2>Question by question</h2>
+  <p>Dark squares are where you made the first three. Lighter ones are where you were named further down.</p>
   ${r.unsure ? `<p>"Not sure" means the answer used a name very close to yours, and we couldn't confirm it was you. We don't count it either way. There ${r.unsure === 1 ? "was 1" : `were ${r.unsure}`}.</p>` : ""}
   <div class="aiv-scroll"><table class="aiv-grid"><thead><tr><th scope="col">What we asked</th>${r.byTool.map((t) => `<th scope="col">${esc(t.name)}<small>${t.named} of ${t.total}</small></th>`).join("")}</tr></thead>
   <tbody>${r.rows.map((q) => `<tr><th scope="row"><b>${esc(q.short)}</b><span>${esc(q.text)}</span></th>${q.cells.map(cell).join("")}</tr>`).join("")}</tbody></table></div>
 </section>
 <section><h2>Who gets recommended</h2>
-  <p>The schools AI tools named most often in these ${r.total} answers.</p>
-  <ol class="aiv-bars">${r.others.map((o) => `<li${o.you ? ' class="you"' : ""}><span class="n">${esc(o.name)}${o.you ? " (you)" : ""}</span><span class="b"><i style="width:${Math.round((o.count / max) * 100)}%"></i></span><span class="c">${o.count}</span></li>`).join("")}</ol>
+  <p>The schools AI tools named most often in these ${r.total} answers, and how many times each was listed first.</p>
+  <ol class="aiv-bars">${r.others.map((o) => `<li${o.you ? ' class="you"' : ""}><span class="n">${esc(o.name)}${o.you ? " (you)" : ""}</span><span class="b"><i style="width:${Math.round((o.count / max) * 100)}%"></i></span><span class="c">${o.count}<small>${o.first ? `first in ${o.first}` : "never first"}</small></span></li>`).join("")}</ol>
 </section>
 <section><h2>Where the answers came from</h2>
-  <p>Websites the AI tools linked to most, not counting yours. Being listed correctly on them helps.</p>
-  <ul class="aiv-sites">${r.sites.map((x) => `<li>${/^https?:\/\//.test(x.url) ? `<a href="${esc(x.url)}" target="_blank" rel="noopener nofollow">${esc(x.domain)}</a>` : esc(x.domain)}<span>${plural(x.count, "answer")}</span></li>`).join("") || "<li>None of the answers linked to a website.</li>"}</ul>
+  <p>Websites the AI tools linked to most, not counting yours. You can correct your listing on a directory. When it's another school's website, that school's own pages are answering parents' questions.</p>
+  <ul class="aiv-sites">${r.sites.map((x) => `<li>${/^https?:\/\//.test(x.url) ? `<a href="${esc(x.url)}" target="_blank" rel="noopener nofollow">${esc(x.domain)}</a>` : esc(x.domain)}${x.kind ? `<small>${esc(x.kind)}</small>` : ""}<span>${plural(x.count, "answer")}</span></li>`).join("") || "<li>None of the answers linked to a website.</li>"}</ul>
 </section>
 <section><h2>What they say when asked about you</h2>
   <p>We also asked each tool about ${esc(r.school)} by name. This doesn't count in your score. Read it closely: is it right?</p>
   <div class="aiv-said">${r.said.map((x) => `<blockquote><h3>${esc(x.name)}</h3><p>${x.text ? esc(x.text) : "This tool didn't answer."}</p></blockquote>`).join("")}</div>
 </section>
 <section><h2>Three things to do next</h2>
-  <ol class="aiv-fixes">${r.fixes.map((f) => `<li><h3>${esc(f.title)}</h3><p>${esc(f.detail)}</p><p class="why">${esc(f.why)}</p></li>`).join("")}</ol>
+  <p>These come from the questions where you did worst. We haven't checked your website for them, so if something is already there, make sure it's easy to find.</p>
+  <ol class="aiv-fixes">${r.fixes.map((f) => `<li><h3>${esc(f.title)}</h3><p>${esc(f.detail)}</p><p class="why">${esc(f.why)}</p>${f.link && /^https:/.test(f.link.url) ? `<p class="why"><a href="${esc(f.link.url)}" target="_blank" rel="noopener nofollow">${esc(f.link.label)}</a></p>` : ""}</li>`).join("")}</ol>
   <p class="aiv-fine">No one can guarantee that an AI tool will name your school. These steps give it better facts to work with.</p>
 </section>
 <section class="aiv-next"><h2>See what your website is telling them</h2>
@@ -76,7 +79,7 @@ export const VISIBILITY_CSS = `
 .aiv *{box-sizing:border-box}
 .aiv-in{max-width:960px;margin:0 auto;padding:0 20px}
 .aiv h1,.aiv h2{font-family:"Barlow Condensed","Arial Narrow",Arial,sans-serif;font-weight:700;line-height:1.05;margin:0;text-wrap:balance}
-.aiv h1{font-size:clamp(40px,8vw,76px);max-width:14ch;margin:14px 0 18px}
+.aiv h1{font-size:clamp(38px,7vw,68px);max-width:19ch;margin:14px 0 18px}
 .aiv h2{font-size:36px;margin-bottom:8px}
 .aiv h3{font-size:17px;line-height:1.35;margin:0 0 4px}
 .aiv p{margin:0 0 12px;max-width:66ch}
@@ -97,18 +100,21 @@ export const VISIBILITY_CSS = `
 .aiv-grid .v{padding:10px;vertical-align:top;font-size:15px;line-height:1.35;border-left:4px solid var(--paper);background:var(--card)}
 .aiv-grid .v span{display:block;font-size:13px}
 .aiv-grid .yes{background:var(--slate);color:#fff}
+.aiv-grid .low{background:#C9C6D3;color:var(--ink)}
 .aiv-grid .no b{font-weight:500;color:var(--redink)}
-.aiv-grid .maybe{background:#E3E2E6;color:#101827}
+.aiv-grid .maybe{background:var(--card);color:var(--mute)}
 .aiv-grid .maybe b{font-weight:600}
 .aiv-grid .na{color:var(--mute)}
 .aiv ol,.aiv ul{list-style:none;padding:0;margin:14px 0 0}
-.aiv-bars li{display:grid;grid-template-columns:minmax(0,17em) 1fr 2em;gap:12px;align-items:center;padding:5px 0}
+.aiv-bars li{display:grid;grid-template-columns:minmax(0,17em) 1fr 7em;gap:12px;align-items:center;padding:5px 0}
 .aiv-bars .b{height:16px}
 .aiv-bars i{display:block;height:100%;background:var(--slate);min-width:2px}
 .aiv-bars .you .n{font-weight:700}
 .aiv-bars .you i{background:var(--red)}
-.aiv-bars .c{text-align:right;font-variant-numeric:tabular-nums}
+.aiv-bars .c{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:600}
+.aiv-bars small{font-weight:400;font-size:13px;color:var(--mute);margin-left:8px}
 .aiv-sites li{display:flex;justify-content:space-between;gap:16px;padding:9px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.aiv-sites small{flex:1;color:var(--mute);font-size:14px;overflow-wrap:normal}
 .aiv-sites span{color:var(--mute);white-space:nowrap}
 .aiv a{color:var(--redink)}
 .aiv-said{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;margin-top:16px}
@@ -117,7 +123,7 @@ export const VISIBILITY_CSS = `
 .aiv-fixes{counter-reset:f}
 .aiv-fixes li{counter-increment:f;display:grid;grid-template-columns:44px 1fr;padding:16px 0;border-top:1px solid var(--line)}
 .aiv-fixes li>*{grid-column:2}
-.aiv-fixes li::before{content:counter(f);grid-row:1/4;font:700 38px/1 "Barlow Condensed","Arial Narrow",Arial,sans-serif;color:var(--redink)}
+.aiv-fixes li::before{content:counter(f);grid-row:1/5;font:700 38px/1 "Barlow Condensed","Arial Narrow",Arial,sans-serif;color:var(--redink)}
 .aiv-fixes p{margin:0}
 .aiv-fixes .why{color:var(--mute);font-size:15px;margin-top:4px}
 .aiv .aiv-fine{font-size:14px;color:var(--mute)}
@@ -132,7 +138,8 @@ export const VISIBILITY_CSS = `
 .aiv-grid tbody th{grid-column:1/-1;width:auto}
 .aiv-grid .v{border-left:0;border-top:3px solid var(--paper);padding:8px;font-size:14px;overflow-wrap:anywhere}
 .aiv-grid .v::before{display:block;font-size:12px}.aiv-grid .v:nth-child(2)::before{content:"ChatGPT"}.aiv-grid .v:nth-child(3)::before{content:"Gemini"}.aiv-grid .v:nth-child(4)::before{content:"Perplexity"}
-.aiv-bars li{grid-template-columns:1fr 2em}.aiv-bars .b{grid-column:1/-1;grid-row:2}
+.aiv-sites li{display:grid;grid-template-columns:1fr auto;gap:0 12px}.aiv-sites small{grid-column:1;grid-row:2}
+.aiv-bars li{grid-template-columns:1fr auto}.aiv-bars .b{grid-column:1/-1;grid-row:2}
 }
 @media print{.aiv-next,.aiv-btn{display:none}.aiv tr,.aiv li,.aiv blockquote{break-inside:avoid}.aiv *{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
 `;

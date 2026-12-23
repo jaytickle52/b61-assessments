@@ -50,6 +50,7 @@ export interface Cell {
 
 export interface VisibilityReport {
   tool: "ai-visibility";
+  version: 2; // raised when the shape changes, so saved reports can be rebuilt from their answers
   school: string;
   url: string;
   city: string;
@@ -60,10 +61,12 @@ export interface VisibilityReport {
   unsure: number;
   cited: number;
   avgPlace: number | null;
+  topThree: number; // answers with the school among the first three schools listed
+  first: number; // answers that list the school first
   byTool: { tool: ToolId; name: string; named: number; total: number; model?: string }[];
   rows: { id: string; short: string; text: string; cells: Cell[] }[];
-  others: { name: string; count: number; you?: boolean }[];
-  sites: { domain: string; count: number; url: string }[];
+  others: { name: string; count: number; first: number; you?: boolean }[];
+  sites: { domain: string; count: number; url: string; kind?: string }[];
   said: { tool: ToolId; name: string; text: string | null }[];
-  fixes: { title: string; detail: string; why: string }[];
+  fixes: { title: string; detail: string; why: string; link?: { url: string; label: string } }[];
 }
