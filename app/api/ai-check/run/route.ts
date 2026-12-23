@@ -1,6 +1,7 @@
 import { after, NextResponse } from "next/server";
 import { ConvexHttpClient } from "convex/browser";
 import { anyApi } from "convex/server";
+import { isOff } from "@/tools/visibility/access";
 import { ask, pool } from "@/tools/visibility/ask";
 import { buildVisibility } from "@/tools/visibility/build";
 import { matchSchool, schoolsIn } from "@/tools/visibility/match";
@@ -17,7 +18,7 @@ export const runtime = "nodejs";
 export const maxDuration = 300;
 
 const AT_ONCE = 8;
-const STOP_ASKING = 190_000; // leaves time for a slow last answer before the 300-second limit
+const STOP_ASKING = 260_000; // no question runs past this, so the report is built before the 300-second limit
 const ENOUGH = 25; // scored answers, out of 30
 
 export async function POST(req: Request) {
@@ -31,15 +32,17 @@ export async function POST(req: Request) {
 async function run(id: string, secret: string) {
   const cx = new ConvexHttpClient(process.env.NEXT_PUBLIC_CONVEX_URL!);
   const api = anyApi.aiChecks;
-  const began = Date.now();
+  const send = sendWithLogin(Date.now() + STOP_ASKING);
+  let attempts = 0;
   try {
     const found: any = await cx.query(api.get, { secret, id });
     if (!found) return;
+    attempts = found.check.attempts;
+    if (isOff()) throw new Error("The tool is switched off");
     const { check } = found, s: SchoolInput = check.input, qs = questions(s);
     const answers: Answer[] = found.answers;
     const askAndSave = async (job: { q: (typeof qs)[number]; tool: Answer["tool"] }) => {
-      if (Date.now() - began > STOP_ASKING) return;
-      const a = await ask(sendWithLogin, job.q, job.tool);
+      const a = await ask(send, job.q, job.tool);
       if (!a.ok) return console.error("ai-check answer", id, job.q.id, job.tool, a.error);
       answers.push(a);
       await cx.mutation(api.addAnswer, { secret, id, answer: JSON.parse(JSON.stringify(a)) });
@@ -78,6 +81,6 @@ async function run(id: string, secret: string) {
     await cx.mutation(api.delivered, { secret, id, deliveredAt: Date.now(), ...(mail.status === "fulfilled" && mail.value ? { emailedAt: Date.now() } : {}) });
   } catch (e: any) {
     console.error("ai-check failed", id, e);
-    await cx.mutation(api.retry, { secret, id, error: String(e?.message ?? e).slice(0, 300) }).catch(() => undefined);
+    await cx.mutation(api.retry, { secret, id, attempts, error: String(e?.message ?? e).slice(0, 300) }).catch(() => undefined);
   }
 }

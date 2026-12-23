@@ -1,4 +1,4 @@
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { mutation, query, internalAction, internalMutation } from "./_generated/server";
 import { internal } from "./_generated/api";
 
@@ -10,8 +10,10 @@ const REUSE_DAYS = 30;
 const STARTS_PER_IP = 5; // schools one visitor can try in a day
 const STARTS_PER_DAY = 200; // opening questions, about half a cent each
 const REPORTS_PER_DAY = 40; // full reports, about $0.15 each, so at most about $6 a day
+const EMAILS_PER_DAY = 100; // all reports, reused ones included
 const MAX_ATTEMPTS = 2;
 
+// Messages meant for the visitor are ConvexErrors: production hides the text of any other error.
 const secret = v.string();
 function assertWorker(s: string) {
   if (!process.env.WORKER_SECRET || s !== process.env.WORKER_SECRET) throw new Error("Not authorized");
@@ -26,10 +28,10 @@ export const start = mutation({
     const now = Date.now();
     if (a.ip) {
       const mine = await ctx.db.query("aiChecks").withIndex("by_ip", (q) => q.eq("ip", a.ip).gt("createdAt", now - DAY)).take(STARTS_PER_IP);
-      if (mine.length >= STARTS_PER_IP) throw new Error("You've checked several schools today. Please try again tomorrow, or email jay@banner61.com.");
+      if (mine.length >= STARTS_PER_IP) throw new ConvexError("You've checked several schools today. Please try again tomorrow, or email jay@banner61.com.");
     }
     const today = await ctx.db.query("aiChecks").withIndex("by_created", (q) => q.gt("createdAt", now - DAY)).take(STARTS_PER_DAY);
-    if (today.length >= STARTS_PER_DAY) throw new Error("We've hit today's limit for free checks. Please try again tomorrow.");
+    if (today.length >= STARTS_PER_DAY) throw new ConvexError("We've hit today's limit for free checks. Please try again tomorrow.");
 
     const recent = await ctx.db
       .query("aiChecks").withIndex("by_key", (q) => q.eq("key", a.key).gt("createdAt", now - REUSE_DAYS * DAY))
@@ -43,7 +45,7 @@ export const start = mutation({
     }
     const id = await ctx.db.insert("aiChecks", { ...base, status: "asking", done: 0 });
     await ctx.scheduler.runAfter(0, internal.aiChecks.dispatch, { id });
-    await ctx.scheduler.runAfter(200_000, internal.aiChecks.checkUp, { id, status: "asking", attempts: 0 });
+    await ctx.scheduler.runAfter(330_000, internal.aiChecks.checkUp, { id, status: "asking", attempts: 0 });
     return token;
   },
 });
@@ -54,12 +56,15 @@ export const unlock = mutation({
   handler: async (ctx, a) => {
     assertWorker(a.secret);
     const c = await byToken(ctx, a.token);
-    if (!c) throw new Error("We couldn't find that check. Please start again.");
+    if (!c) throw new ConvexError("We couldn't find that check. Please start again.");
     if (c.status !== "first") return; // a second click, or already running
     const now = Date.now();
+    if (c.createdAt < now - 2 * DAY) throw new ConvexError("We've closed that check because it's more than two days old. Please start again.");
+    const sent = await ctx.db.query("aiChecks").withIndex("by_unlocked", (q) => q.gt("unlockedAt", now - DAY)).take(EMAILS_PER_DAY);
+    if (sent.length >= EMAILS_PER_DAY) throw new ConvexError("We've hit today's limit for free reports. Please try again tomorrow, or email jay@banner61.com.");
     if (!c.report) {
       const today = await ctx.db.query("aiChecks").withIndex("by_unlocked", (q) => q.gt("unlockedAt", now - DAY)).filter((q) => q.eq(q.field("paidRun"), true)).take(REPORTS_PER_DAY);
-      if (today.length >= REPORTS_PER_DAY) throw new Error("We've hit today's limit for free reports. Please try again tomorrow, or email jay@banner61.com.");
+      if (today.length >= REPORTS_PER_DAY) throw new ConvexError("We've hit today's limit for free reports. Please try again tomorrow, or email jay@banner61.com.");
     }
     await ctx.db.patch(c._id, { contact: a.contact, unlockedAt: now, paidRun: !c.report, status: "running", attempts: 0 });
     await ctx.scheduler.runAfter(0, internal.aiChecks.dispatch, { id: c._id });
@@ -141,7 +146,11 @@ export const addAnswer = mutation({
 
 export const firstDone = mutation({
   args: { secret, id: v.id("aiChecks"), first: v.any() },
-  handler: async (ctx, a) => (assertWorker(a.secret), ctx.db.patch(a.id, { first: a.first, status: "first" })),
+  handler: async (ctx, a) => {
+    assertWorker(a.secret);
+    const c = await ctx.db.get(a.id);
+    if (c?.status === "asking") await ctx.db.patch(a.id, { first: a.first, status: "first" }); // a late second run must not reopen the email form
+  },
 });
 
 export const finish = mutation({
@@ -150,11 +159,11 @@ export const finish = mutation({
 });
 
 export const retry = mutation({
-  args: { secret, id: v.id("aiChecks"), error: v.string() },
+  args: { secret, id: v.id("aiChecks"), attempts: v.number(), error: v.string() },
   handler: async (ctx, a) => {
     assertWorker(a.secret);
     const c = await ctx.db.get(a.id);
-    if (c && (c.status === "asking" || c.status === "running")) await again(ctx, c, a.error);
+    if (c && c.attempts === a.attempts && (c.status === "asking" || c.status === "running")) await again(ctx, c, a.error);
   },
 });
 

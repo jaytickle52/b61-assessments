@@ -1,5 +1,5 @@
 // Offline checks for the AI visibility check. School names and answers here are made up.
-import { emailVisibility, saveLead } from "../src/delivery/visibility";
+import { emailVisibility, hasLink, reportEmail, saveLead } from "../src/delivery/visibility";
 import { visibilityPage } from "../src/render/visibility";
 import { canUse } from "../src/tools/visibility/access";
 import assert from "node:assert/strict";
@@ -124,13 +124,15 @@ is(answer("Write to office@oakmont.example or see www.oakmont.example today.", [
   delete process.env.AI_CHECK_EMAIL_MODE;
   const c = { name: "Pat Example", email: "pat@oakmont.example" }, s = school("Oakmont Christian School", "oakmont.example");
   await saveLead(c, s);
-  is(["tags" in sent[0].body, "source" in sent[0].body], [false, false], "upsert never sends tags, which would replace a contact's own");
-  is(sent.slice(1).map((x) => [x.method, x.url.split("/contacts/")[1], x.body]), [["POST", "contact1/tags", { tags: ["lead-magnet:ai-visibility"] }]], "a known contact keeps its source");
+  is(Object.keys(sent[0].body), ["locationId", "email"], "upsert can't replace a known contact's tags or details");
+  is(sent.slice(1).map((x) => [x.method, x.url.split("/contacts/")[1], x.body]), [["POST", "contact1/tags", { tags: ["lead-magnet:ai-visibility"] }]], "a known contact only gains a tag");
   isNew = true; sent.length = 0;
   await saveLead(c, s);
-  is(sent.at(-1)!.body, { source: "AI Visibility Report" }, "a new contact gets a source");
+  is(sent.at(-1)!.body, { firstName: "Pat", lastName: "Example", companyName: s.school, website: s.url, source: "AI Visibility Report" }, "a new contact gets its details");
 
   const r = buildVisibility(s, questions(s), [], "2026-01-15"), link = "https://example.com/r";
+  is(reportEmail({ ...c, name: "https://bad.example/login" }, r, link).text.startsWith("Hi there,"), true, "no links in the greeting");
+  is([hasLink("St. Mary's Academy"), hasLink("Win at bad.com")], [false, true], "school names are not links");
   sent.length = 0;
   await emailVisibility(c, r, link);
   is(sent[0].body.to, ["tester@banner61.example"], "email goes to the tester by default");

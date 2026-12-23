@@ -1,10 +1,12 @@
 import { NextResponse } from "next/server";
 import { ConvexHttpClient } from "convex/browser";
 import { anyApi } from "convex/server";
+import { canUse } from "@/tools/visibility/access";
 import { problem } from "../problem";
 
 export async function POST(req: Request) {
   const b = await req.json().catch(() => ({}));
+  if (!canUse(b.key)) return NextResponse.json({ error: "This tool isn't open right now." }, { status: 404 });
   try {
     const clean = (x: unknown, max: number) => String(x ?? "").replace(/\s+/g, " ").trim().slice(0, max);
     const name = clean(b.name, 80), email = clean(b.email, 120).toLowerCase(), role = clean(b.role, 80);

@@ -5,6 +5,7 @@ import { toInput } from "@/tools/website/collect/input";
 import { STATE_NAMES } from "@/tools/website/collect/states";
 import { canUse } from "@/tools/visibility/access";
 import { words } from "@/tools/visibility/match";
+import { hasLink } from "@/delivery/visibility";
 import { problem } from "../problem";
 
 export async function POST(req: Request) {
@@ -15,6 +16,7 @@ export async function POST(req: Request) {
     const text = (x: unknown, max: number) => String(x ?? "").replace(/[\u0000-\u001f<>"]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
     const school = text(b.school, 90), city = text(b.city, 50), state = text(b.state, 2).toUpperCase();
     if (!school || !city) throw new Error("Please add your school's name and city.");
+    if (hasLink(school) || hasLink(city)) throw new Error("Please enter the name only, without a web address.");
     if (!STATE_NAMES[state]) throw new Error("Please use a two-letter state, such as GA.");
     let site;
     try { site = toInput({ url: String(b.url ?? "").trim().slice(0, 200), schoolName: school, city, state }); } catch { site = null; }

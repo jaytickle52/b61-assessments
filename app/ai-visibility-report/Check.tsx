@@ -58,7 +58,7 @@ export default function Check({ accessKey }: { accessKey?: string }) {
     e.preventDefault();
     const f = fields(e);
     setBusy(true); setErr("");
-    try { await post("/api/ai-check/unlock", { ...f, token }); setS({ ...s!, status: "running", unlocked: true }); } catch (x: any) { setErr(x.message); }
+    try { await post("/api/ai-check/unlock", { ...f, token, key: accessKey }); setS({ ...s!, status: "running", unlocked: true }); } catch (x: any) { setErr(x.message); }
     setBusy(false);
   }
 
