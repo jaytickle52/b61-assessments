@@ -39,4 +39,32 @@ export default defineSchema({
     .index("by_domain", ["tool", "domain", "createdAt"])
     .index("by_ip", ["ip", "createdAt"])
     .index("by_created", ["createdAt"]),
+
+  // AI Visibility Report. A school sees its first answer, then leaves an email to get the rest,
+  // so a check exists before we know who asked. Answers are kept so a run can pick up where it stopped.
+  aiChecks: defineTable({
+    token: v.string(), // unguessable id used in the report URL
+    key: v.string(), // same school, city and grades: used to reuse a report for 30 days
+    input: v.any(), // SchoolInput
+    status: v.union(v.literal("asking"), v.literal("first"), v.literal("running"), v.literal("ready"), v.literal("failed")),
+    first: v.optional(v.any()), // { named, others } from the opening question
+    done: v.number(), // answers in so far
+    attempts: v.number(),
+    contact: v.optional(v.object({ name: v.string(), email: v.string(), role: v.optional(v.string()) })),
+    unlockedAt: v.optional(v.number()),
+    paidRun: v.optional(v.boolean()), // false when a recent report was reused
+    report: v.optional(v.any()),
+    error: v.optional(v.string()),
+    ghlContactId: v.optional(v.string()),
+    emailedAt: v.optional(v.number()),
+    deliveredAt: v.optional(v.number()),
+    ip: v.optional(v.string()),
+    createdAt: v.number(),
+  })
+    .index("by_token", ["token"])
+    .index("by_key", ["key", "createdAt"])
+    .index("by_ip", ["ip", "createdAt"])
+    .index("by_created", ["createdAt"])
+    .index("by_unlocked", ["unlockedAt"]),
+  aiAnswers: defineTable({ check: v.id("aiChecks"), answer: v.any() }).index("by_check", ["check"]),
 });

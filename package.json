@@ -6,6 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "typecheck": "tsc --noEmit",
+    "test:visibility": "tsx scripts/test-visibility.ts",
     "test:oakwood": "tsx scripts/run-fixture.ts fixtures/ocaeagles.collected.json",
     "convex": "convex dev"
   },

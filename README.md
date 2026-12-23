@@ -5,7 +5,9 @@ Free, automated lead magnets for Christian schools, built on one shared engine:
 1. **Website Report Card** (working): a school enters its website, city and state, and gets a graded report in 2 to 4 minutes with no input from Jay.
 2. **Enrollment Marketing Assessment** (plumbing done, questions in draft): a questionnaire scored into the same report.
 
-Both produce the same report contract (`src/engine/contract.ts`), render through the approved New Hope template, and share intake, job pipeline, email and GHL handoff. A paid audit picks up from the free report's collected data.
+3. **AI Visibility Report** (`/ai-visibility-report`, off until `AI_CHECK_MODE` is set): asks ChatGPT, Gemini and Perplexity ten questions parents ask and counts how often a school is named. The first answer is free on screen; an email unlocks the rest.
+
+The first two produce the same report contract (`src/engine/contract.ts`), render through the approved New Hope template, and share intake, job pipeline, email and GHL handoff. A paid audit picks up from the free report's collected data.
 
 ## How the Website Report Card grades the 53 items
 
@@ -30,6 +32,17 @@ Intake form (/) → /api/request → Convex assessments.request (rate limit, 30-
       deliver: GHL upsert (+ optional opportunity), Resend email (EMAIL_MODE off/test/live)
 Status page (/status/<token>) polls → report at /r/<token>
 ```
+
+## AI Visibility Report flow
+
+```
+/ai-visibility-report → /api/ai-check/start → Convex aiChecks.start (visitor and daily limits, 30-day reuse)
+  → /api/ai-check/run asks ChatGPT one question → first answer on screen
+email left → /api/ai-check/unlock → GHL contact + tag → 32 more answers, saved as they arrive
+  → report at /ai-visibility-report/<token> → email (AI_CHECK_EMAIL_MODE) + GHL note + tag ai-visibility:report-ready
+```
+
+Limits are constants at the top of `convex/aiChecks.ts`. A stopped run is tried once more and only asks what is missing.
 
 ## Layout
 
