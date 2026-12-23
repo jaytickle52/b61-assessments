@@ -1,0 +1,29 @@
+/* The AI Visibility Report's own look. Scoped to .avr so the Report Card pages don't change. */
+.avr{color-scheme:light;min-height:100vh;background:#F0F1EE;color:#101827;font:16px/1.6 var(--body)}
+.avr-w{max-width:960px;margin:0 auto;padding:0 20px}
+.avr h1,.avr h2{font-family:var(--display);font-weight:700;line-height:1.05;text-transform:none;text-wrap:balance;outline:0;margin:0}
+.avr h2{font-size:32px;margin:0 0 10px}
+.avr p{margin:0 0 14px;max-width:62ch}
+.avr a{color:#B23A3C}
+.avr ul{margin:0 0 18px;padding-left:20px}.avr li{margin:6px 0}
+.avr-top,.avr-bar{background:#3F3B4C;color:#F0F1EE}
+.avr-top{padding:28px 0 48px}.avr-bar{padding:16px 0}
+.avr-brand{display:flex;align-items:center;gap:10px;font:700 26px/1 var(--display);letter-spacing:.04em}.avr-brand img{width:44px;height:37px}
+.avr .avr-name{margin:36px 0 0;font-weight:600;color:#C9C6D3}
+.avr-top h1{font-size:clamp(42px,8vw,76px);margin:8px 0 14px;max-width:12ch}
+.avr-top h1+p{font-size:19px;max-width:46ch;margin:0}
+.avr-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:48px;padding-block:40px 64px}
+.avr form{display:grid;gap:14px;align-content:start}
+.avr label{font-size:14px;font-weight:600}
+.avr input,.avr select{background:#fff;color:#101827;border:1px solid #8D8A98;padding:11px 12px;font-weight:400;font-size:16px}
+.avr-pair{display:grid;grid-template-columns:minmax(0,1fr) 90px;gap:12px}
+.avr button{background:#B23A3C;padding:14px 20px}.avr button:disabled{background:#6A6578;opacity:1}
+.avr .avr-err{color:#B3302A;font-weight:600;margin:0}.avr .avr-fine{font-size:14px;color:#5A5867;margin:0}
+.avr-mid{max-width:620px;margin:0 auto;padding:56px 20px 72px}
+.avr-mid h1{font-size:clamp(36px,7vw,54px);margin-bottom:16px}.avr-mid h2{font-size:26px;margin:20px 0 4px}
+.avr-track{height:10px;background:#D9DAD5;margin:22px 0 10px;overflow:hidden}.avr-track i{display:block;height:100%;background:#3F3B4C;transition:width .4s}
+.avr-busy i{width:35%;animation:avr-slide 1.6s ease-in-out infinite alternate}
+@keyframes avr-slide{to{transform:translateX(186%)}}
+.avr :focus-visible{outline:3px solid #EE5758;outline-offset:2px}
+@media(max-width:720px){.avr-body{grid-template-columns:minmax(0,1fr)}.avr-body form{order:-1}}
+@media(prefers-reduced-motion:reduce){.avr-busy i{animation:none;width:100%;opacity:.5}.avr-track i{transition:none}}

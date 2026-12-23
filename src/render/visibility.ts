@@ -27,7 +27,28 @@ function headline(r: VisibilityReport) {
   return "AI tools often put your school near the top.";
 }
 
-export function renderVisibility(r: VisibilityReport): string {
+/** One next step: a call when we have a booking link, otherwise the Report Card. */
+function next(callUrl?: string) {
+  const [title, text, href, label] = callUrl && /^https:\/\//.test(callUrl)
+    ? ["Want help with these steps?", "Bring this report to a call with Banner 61. We'll look at your website together and pick the first thing to fix.", callUrl, "Schedule a call"]
+    : ["See what your website is telling them", "AI tools learn about you from your website first. Our free Website Report Card checks yours for the facts, speed and search basics they rely on.", REPORT_CARD, "Get my free Report Card"];
+  return `<section class="aiv-next"><h2>${title}</h2>
+  <p>${text}</p>
+  <p><a class="aiv-btn" href="${esc(href)}" target="_blank" rel="noopener">${label}</a></p>
+</section>`;
+}
+
+/** The report as a complete web page. */
+export function visibilityPage(r: VisibilityReport, callUrl?: string): string {
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="color-scheme" content="light">
+<title>AI Visibility Report: ${esc(r.school)}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Figtree:wght@400;500;600;700&display=swap">
+<style>body{margin:0;background:#F0F1EE}.aiv-brand{background:#101827;color:#F0F1EE;font-family:"Barlow Condensed","Arial Narrow",Arial,sans-serif;font-weight:700;font-size:22px;letter-spacing:.04em}.aiv-brand div{max-width:960px;margin:0 auto;padding:10px 20px;display:flex;align-items:center;gap:10px}.aiv-brand img{width:36px;height:30px}.aiv-brand span{margin-left:auto;font:400 15px Figtree,system-ui,sans-serif;letter-spacing:0}${VISIBILITY_CSS}</style></head>
+<body><div class="aiv-brand"><div><img src="/img/banner61-mark.png" alt="">BANNER61<span>AI Visibility Report</span></div></div>${renderVisibility(r, callUrl)}</body></html>`;
+}
+
+export function renderVisibility(r: VisibilityReport, callUrl?: string): string {
   const date = new Date(`${r.date}T12:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
   const max = Math.max(1, ...r.others.map((o) => o.count));
   const missing = 30 - r.total;
@@ -66,10 +87,7 @@ export function renderVisibility(r: VisibilityReport): string {
   <ol class="aiv-fixes">${r.fixes.map((f) => `<li><h3>${esc(f.title)}</h3><p>${esc(f.detail)}</p><p class="why">${esc(f.why)}</p>${f.link && /^https:/.test(f.link.url) ? `<p class="why"><a href="${esc(f.link.url)}" target="_blank" rel="noopener nofollow">${esc(f.link.label)}</a></p>` : ""}</li>`).join("")}</ol>
   <p class="aiv-fine">No one can guarantee that an AI tool will name your school. These steps give it better facts to work with.</p>
 </section>
-<section class="aiv-next"><h2>See what your website is telling them</h2>
-  <p>AI tools learn about you from your website first. Our free Website Report Card checks yours for the facts, speed and search basics they rely on.</p>
-  <p><a class="aiv-btn" href="${REPORT_CARD}" target="_blank" rel="noopener">Get my free Report Card</a></p>
-</section>
+${next(callUrl)}
 <footer class="aiv-fine"><p>How we did this: each question was asked once per tool on ${esc(date)}, from the United States and with no personal history${r.byTool.some((t) => t.model) ? ` (${r.byTool.filter((t) => t.model).map((t) => esc(`${t.name}: ${t.model}`)).join(", ")})` : ""}. AI answers change from day to day and person to person, so treat this as a snapshot.${missing > 0 ? ` ${plural(missing, "answer")} didn't come back and ${missing === 1 ? "isn't" : "aren't"} counted.` : ""}</p><p>Prepared by Banner 61.</p></footer>
 </div></article>`;
 }

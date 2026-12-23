@@ -1,4 +1,7 @@
 // Offline checks for the AI visibility check. School names and answers here are made up.
+import { emailVisibility, saveLead } from "../src/delivery/visibility";
+import { visibilityPage } from "../src/render/visibility";
+import { canUse } from "../src/tools/visibility/access";
 import assert from "node:assert/strict";
 import { parseAnswer, plainMarkdown } from "../src/tools/visibility/ask";
 import { compareNames, matchSchool, schoolsIn } from "../src/tools/visibility/match";
@@ -100,6 +103,43 @@ is(answer("Write to office@oakmont.example or see www.oakmont.example today.", [
   is([r.fixes[0].title, /Grace Bible Academy/.test(r.fixes[0].why)], ["Use one name everywhere", true], "directory lists another name");
   const west = all.map((a) => ({ ...a, links: a.links.map((l) => ({ ...l, url: "https://www.niche.com/k12/grace-christian-academy-west-riverton-ga/" })) }));
   is(buildVisibility(s, qs, west, "2026-01-15").fixes.some((f) => f.title === "Use one name everywhere"), false, "a neighboring city isn't another name");
+}
+
+// The public tool: who can open it, and what reaches GHL and email
+{
+  const env = { ...process.env }, realFetch = globalThis.fetch;
+  const mode = (m?: string, k?: string) => { delete process.env.AI_CHECK_MODE; delete process.env.AI_CHECK_KEY; if (m) process.env.AI_CHECK_MODE = m; if (k) process.env.AI_CHECK_KEY = k; };
+  mode(); is(canUse("anything"), false, "off unless switched on");
+  mode("private"); is(canUse(""), false, "private with no key set stays shut");
+  mode("private", "a-long-test-key"); is([canUse("a-long-test-key"), canUse("a-long-test-kez"), canUse(undefined)], [true, false, false], "private needs the key");
+  mode("live"); is(canUse(undefined), true, "live is open");
+
+  const sent: { url: string; method: string; body: any }[] = [];
+  let isNew = false;
+  globalThis.fetch = (async (url: any, init: any) => {
+    sent.push({ url: String(url), method: init.method, body: JSON.parse(init.body) });
+    return new Response(JSON.stringify(String(url).includes("resend") ? { id: "m1" } : { new: isNew, contact: { id: "contact1" } }), { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  Object.assign(process.env, { GHL_API_KEY: "k", GHL_LOCATION_ID: "l", RESEND_API_KEY: "re_test", TEST_EMAIL: "tester@banner61.example" });
+  delete process.env.AI_CHECK_EMAIL_MODE;
+  const c = { name: "Pat Example", email: "pat@oakmont.example" }, s = school("Oakmont Christian School", "oakmont.example");
+  await saveLead(c, s);
+  is(["tags" in sent[0].body, "source" in sent[0].body], [false, false], "upsert never sends tags, which would replace a contact's own");
+  is(sent.slice(1).map((x) => [x.method, x.url.split("/contacts/")[1], x.body]), [["POST", "contact1/tags", { tags: ["lead-magnet:ai-visibility"] }]], "a known contact keeps its source");
+  isNew = true; sent.length = 0;
+  await saveLead(c, s);
+  is(sent.at(-1)!.body, { source: "AI Visibility Report" }, "a new contact gets a source");
+
+  const r = buildVisibility(s, questions(s), [], "2026-01-15"), link = "https://example.com/r";
+  sent.length = 0;
+  await emailVisibility(c, r, link);
+  is(sent[0].body.to, ["tester@banner61.example"], "email goes to the tester by default");
+  process.env.AI_CHECK_EMAIL_MODE = "off"; sent.length = 0;
+  is([await emailVisibility(c, r, link), sent.length], [false, 0], "no email when off");
+  is([/Schedule a call/.test(visibilityPage(r, "https://example.com/book")), /javascript:/.test(visibilityPage(r, "javascript:alert(1)"))], [true, false], "booking link must be https");
+  globalThis.fetch = realFetch;
+  for (const k of Object.keys(process.env)) if (!(k in env)) delete process.env[k];
+  Object.assign(process.env, env);
 }
 
 console.log(`${n} checks passed`);
