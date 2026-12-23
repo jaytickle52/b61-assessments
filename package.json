@@ -7,6 +7,7 @@
     "build": "next build",
     "typecheck": "tsc --noEmit",
     "test:oakwood": "tsx scripts/run-fixture.ts fixtures/ocaeagles.collected.json",
+    "test:ghl": "tsx scripts/test-ghl.ts",
     "convex": "convex dev"
   },
   "dependencies": {
