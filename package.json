@@ -8,6 +8,7 @@
     "typecheck": "tsc --noEmit",
     "test:visibility": "tsx scripts/test-visibility.ts",
     "test:oakwood": "tsx scripts/run-fixture.ts fixtures/ocaeagles.collected.json",
+    "test:ghl": "tsx scripts/test-ghl.ts",
     "convex": "convex dev"
   },
   "dependencies": {

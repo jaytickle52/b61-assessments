@@ -27,6 +27,7 @@ export async function pushLead(
     process.env.GHL_FIELD_REPORT_SCORE && { key: process.env.GHL_FIELD_REPORT_SCORE, field_value: String(s.overall ?? "") },
     process.env.GHL_FIELD_WEBSITE_MANAGER && c.websiteManager && { key: process.env.GHL_FIELD_WEBSITE_MANAGER, field_value: c.websiteManager },
   ].filter(Boolean);
+  const tags = [toolTag, c.websiteManager ? `website-manager:${c.websiteManager.toLowerCase().replace(/\W+/g, "-")}` : null, c.schoolSize ? `school-size:${c.schoolSize}` : null].filter(Boolean);
 
   const res = await fetch(`${API}/contacts/upsert`, {
     method: "POST",
@@ -40,12 +41,18 @@ export async function pushLead(
       companyName: c.org,
       website: r.url,
       source: `Banner 61 ${r.tool === "website-report-card" ? "Website Report Card" : "Marketing Assessment"} (free)`,
-      tags: [toolTag, c.websiteManager ? `website-manager:${c.websiteManager.toLowerCase().replace(/\W+/g, "-")}` : null, c.schoolSize ? `school-size:${c.schoolSize}` : null].filter(Boolean),
       customFields,
     }),
   });
   if (!res.ok) throw new Error(`GHL upsert ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const contactId: string = (await res.json()).contact?.id;
+
+  // Tags get their own call. Sent in the upsert, they replace every tag an existing contact has.
+  if (contactId) {
+    await fetch(`${API}/contacts/${contactId}/tags`, { method: "POST", headers: headers(), body: JSON.stringify({ tags }) })
+      .then(async (t) => { if (!t.ok) throw new Error(`${t.status}: ${(await t.text()).slice(0, 200)}`); })
+      .catch((e) => console.error("GHL tags", contactId, e)); // the contact is saved, so carry on
+  }
 
   if (contactId && process.env.GHL_PIPELINE_ID && process.env.GHL_PIPELINE_STAGE_ID) {
     await fetch(`${API}/opportunities/`, {
